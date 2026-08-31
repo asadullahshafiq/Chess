@@ -1,22 +1,38 @@
-// Initialization & Game State
 const game = new Chess();
-let gameMode = 'offline';
+let gameMode = 'ai';
 let myColor = 'w';
 let peer = null;
 let conn = null;
-let mediaCall = null;
 let localStream = null;
 let selectedSquare = null;
 
-// Unicode Pieces Map
-const pieceSymbols = {
-    'p': '♟', 'r': '♜', 'n': '♞', 'b': '♝', 'q': '♛', 'k': '♚',
-    'P': '♙', 'R': '♖', 'N': '♘', 'B': '♗', 'Q': '♕', 'K': '♔'
+const pieceImages = {
+    'p': 'https://upload.wikimedia.org/wikipedia/commons/c/c7/Chess_pdt45.svg',
+    'r': 'https://upload.wikimedia.org/wikipedia/commons/ff/ff/Chess_rdt45.svg',
+    'n': 'https://upload.wikimedia.org/wikipedia/commons/f/f1/Chess_ndt45.svg',
+    'b': 'https://upload.wikimedia.org/wikipedia/commons/9/98/Chess_bdt45.svg',
+    'q': 'https://upload.wikimedia.org/wikipedia/commons/4/47/Chess_qdt45.svg',
+    'k': 'https://upload.wikimedia.org/wikipedia/commons/f/f0/Chess_kdt45.svg',
+    'P': 'https://upload.wikimedia.org/wikipedia/commons/4/45/Chess_plt45.svg',
+    'R': 'https://upload.wikimedia.org/wikipedia/commons/7/72/Chess_rlt45.svg',
+    'N': 'https://upload.wikimedia.org/wikipedia/commons/7/70/Chess_nlt45.svg',
+    'B': 'https://upload.wikimedia.org/wikipedia/commons/b/b1/Chess_blt45.svg',
+    'Q': 'https://upload.wikimedia.org/wikipedia/commons/1/15/Chess_qlt45.svg',
+    'K': 'https://upload.wikimedia.org/wikipedia/commons/4/42/Chess_klt45.svg'
 };
 
-// UI Elements
 const boardEl = document.getElementById('board');
-const statusEl = document.getElementById('status-text');
+const gameStatusText = document.getElementById('game-status-text');
+const opponentName = document.getElementById('opponent-name');
+const opponentStatus = document.getElementById('opponent-status');
+
+const settingsModal = document.getElementById('settings-modal');
+const chatModal = document.getElementById('chat-modal');
+const settingsToggleBtn = document.getElementById('settings-toggle-btn');
+const chatToggleBtn = document.getElementById('chat-toggle-btn');
+const closeSettingsBtn = document.getElementById('close-settings');
+const closeChatBtn = document.getElementById('close-chat');
+
 const modeSelect = document.getElementById('game-mode');
 const aiEloGroup = document.getElementById('ai-elo-group');
 const aiEloInput = document.getElementById('ai-elo');
@@ -26,17 +42,32 @@ const myPeerIdSpan = document.getElementById('my-peer-id');
 const hostBtn = document.getElementById('host-btn');
 const joinBtn = document.getElementById('join-btn');
 const joinIdInput = document.getElementById('join-id');
+const newGameBtn = document.getElementById('new-game-btn');
+
 const chatMessages = document.getElementById('chat-messages');
 const chatInput = document.getElementById('chat-input');
 const sendBtn = document.getElementById('send-btn');
 const micBtn = document.getElementById('mic-btn');
 
-// Mode Switcher Handler
+settingsToggleBtn.addEventListener('click', () => settingsModal.style.display = 'flex');
+closeSettingsBtn.addEventListener('click', () => settingsModal.style.display = 'none');
+
+chatToggleBtn.addEventListener('click', () => chatModal.style.display = 'flex');
+closeChatBtn.addEventListener('click', () => chatModal.style.display = 'none');
+
 modeSelect.addEventListener('change', (e) => {
     gameMode = e.target.value;
     aiEloGroup.style.display = gameMode === 'ai' ? 'flex' : 'none';
     onlineControls.style.display = gameMode === 'online' ? 'flex' : 'none';
-    if (gameMode === 'online' && !peer) initPeer();
+    
+    if (gameMode === 'ai') {
+        opponentName.textContent = 'Opponent (AI)';
+    } else if (gameMode === 'offline') {
+        opponentName.textContent = 'Player 2 (Pass & Play)';
+    } else if (gameMode === 'online') {
+        opponentName.textContent = 'Online Opponent';
+        if (!peer) initPeer();
+    }
     resetGame();
 });
 
@@ -44,7 +75,11 @@ aiEloInput.addEventListener('input', (e) => {
     eloValSpan.textContent = e.target.value;
 });
 
-// Create Interactive Board
+newGameBtn.addEventListener('click', () => {
+    resetGame();
+    settingsModal.style.display = 'none';
+});
+
 function createBoard() {
     boardEl.innerHTML = '';
     const boardState = game.board();
@@ -61,8 +96,10 @@ function createBoard() {
 
             const piece = boardState[r][c];
             if (piece) {
-                const symbolKey = piece.color === 'w' ? piece.type.toUpperCase() : piece.type;
-                squareEl.textContent = pieceSymbols[symbolKey];
+                const imgKey = piece.color === 'w' ? piece.type.toUpperCase() : piece.type;
+                const img = document.createElement('img');
+                img.src = pieceImages[imgKey];
+                squareEl.appendChild(img);
             }
 
             squareEl.addEventListener('click', () => handleSquareClick(squareCoord));
@@ -72,11 +109,9 @@ function createBoard() {
     updateStatus();
 }
 
-// Handle Moves & Selection
 function handleSquareClick(square) {
     if (game.game_over()) return;
 
-    // Restrict turn in online/AI mode
     if (gameMode === 'online' && game.turn() !== myColor) return;
     if (gameMode === 'ai' && game.turn() !== 'w') return;
 
@@ -95,13 +130,13 @@ function handleSquareClick(square) {
             createBoard();
 
             if (gameMode === 'ai' && !game.game_over()) {
-                setTimeout(makeAIMove, 400);
+                opponentStatus.textContent = 'Thinking...';
+                setTimeout(makeAIMove, 500);
             }
             return;
         }
     }
 
-    // Select piece
     const piece = game.get(square);
     if (piece && piece.color === game.turn()) {
         selectedSquare = square;
@@ -124,7 +159,6 @@ function highlightSquares(square) {
     });
 }
 
-// AI Move Generator using ELO
 function makeAIMove() {
     const moves = game.moves({ verbose: true });
     if (moves.length === 0) return;
@@ -139,6 +173,7 @@ function makeAIMove() {
     }
 
     game.move(selectedMove);
+    opponentStatus.textContent = 'Your Turn';
     createBoard();
 }
 
@@ -147,14 +182,14 @@ function updateStatus() {
     let moveColor = game.turn() === 'w' ? 'White' : 'Black';
 
     if (game.in_checkmate()) {
-        status = `Game over, ${moveColor} is in checkmate.`;
+        status = `Checkmate! ${moveColor} lost.`;
     } else if (game.in_draw()) {
-        status = 'Game over, drawn position.';
+        status = 'Game Drawn!';
     } else {
         status = `${moveColor} to move`;
-        if (game.in_check()) status += `, ${moveColor} is in check!`;
+        if (game.in_check()) status += ` (Check!)`;
     }
-    statusEl.textContent = status;
+    gameStatusText.textContent = status;
 }
 
 function resetGame() {
@@ -163,7 +198,6 @@ function resetGame() {
     createBoard();
 }
 
-// PeerJS Networking & Multiplayer
 function initPeer() {
     peer = new Peer();
     peer.on('open', (id) => {
@@ -202,7 +236,9 @@ joinBtn.addEventListener('click', () => {
 
 function setupConnectionListeners() {
     conn.on('open', () => {
-        addChatMessage('System', 'Connected to player!');
+        addChatMessage('System', 'Connected! Game started.');
+        opponentStatus.textContent = 'Connected';
+        settingsModal.style.display = 'none';
         resetGame();
     });
 
@@ -216,7 +252,6 @@ function setupConnectionListeners() {
     });
 }
 
-// Chat System
 sendBtn.addEventListener('click', sendChatMessage);
 chatInput.addEventListener('keypress', (e) => {
     if (e.key === 'Enter') sendChatMessage();
@@ -238,16 +273,16 @@ function addChatMessage(sender, msg) {
     const msgEl = document.createElement('div');
     msgEl.classList.add('chat-msg');
     if (sender === 'Me') msgEl.classList.add('me');
+    if (sender === 'System') msgEl.classList.add('system');
     msgEl.textContent = `${sender}: ${msg}`;
     chatMessages.appendChild(msgEl);
     chatMessages.scrollTop = chatMessages.scrollHeight;
 }
 
-// Microphone / Voice WebRTC Setup
 micBtn.addEventListener('click', async () => {
     if (!localStream) {
         try {
-            localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
             micBtn.textContent = '🎤 Mic On';
             micBtn.className = 'mic-on';
 
@@ -258,7 +293,7 @@ micBtn.addEventListener('click', async () => {
                 });
             }
         } catch (err) {
-            alert('Microphone access denied or unverified!');
+            alert('Mic permission denied!');
         }
     } else {
         localStream.getTracks().forEach(track => track.stop());
@@ -268,5 +303,4 @@ micBtn.addEventListener('click', async () => {
     }
 });
 
-// Boot Game On Load
 createBoard();
